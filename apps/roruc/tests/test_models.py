@@ -30,7 +30,7 @@ from ..models import (
 )
 
 
-def make_unit(name="Test Unit", type=UnitType.ORU, **kwargs):
+def make_unit(name="Test Unit", type=UnitType.COLLEGE, **kwargs):
     return Unit.objects.create(name=name, type=type, **kwargs)
 
 
@@ -89,7 +89,7 @@ class UnitTests(TestCase):
 
     def test_uid_collision_on_create_is_regenerated(self):
         existing = make_unit("Existing")
-        clash = Unit(name="Clash", type=UnitType.ORU)
+        clash = Unit(name="Clash", type=UnitType.COLLEGE)
         clash.uid = existing.uid  # force a collision
         with mock.patch.object(unit_models, "generate_uid", side_effect=["abcd0123"]):
             clash.save()
@@ -136,7 +136,7 @@ class HierarchyTests(TestCase):
 
     def test_unit_can_have_multiple_parents(self):
         p1, p2 = make_unit("P1"), make_unit("P2")
-        child = make_unit("Child", UnitType.JOURNAL)
+        child = make_unit("Child", UnitType.DIVISION)
         p1.add_child(child)
         p2.add_child(child)
         self.assertEqual(set(child.parents.all()), {p1, p2})
@@ -155,7 +155,7 @@ class HierarchyTests(TestCase):
 
     def test_descendants_and_ancestors(self):
         root, campus, oru = (
-            make_unit("Root", UnitType.ROOT),
+            make_unit("Root", UnitType.UC_SYSTEM),
             make_unit("Campus"),
             make_unit("ORU"),
         )
@@ -287,8 +287,8 @@ class ExternalIdentifierTests(TestCase):
 class SuccessionTests(TestCase):
     def test_successors_and_predecessors(self):
         old, new = (
-            make_unit("Old Journal", UnitType.JOURNAL),
-            make_unit("New Journal", UnitType.JOURNAL),
+            make_unit("Old Journal", UnitType.DIVISION),
+            make_unit("New Journal", UnitType.DIVISION),
         )
         UnitSuccession.objects.create(predecessor=old, successor=new)
         self.assertEqual(list(old.successors.all()), [new])
@@ -393,9 +393,9 @@ class RelationshipsTests(TestCase):
     def setUp(self):
         self.unit = make_unit("Unit")
         self.parent = make_unit("Parent", UnitType.CAMPUS)
-        self.child = make_unit("Child", UnitType.SERIES)
-        self.predecessor = make_unit("Predecessor", UnitType.JOURNAL)
-        self.successor = make_unit("Successor", UnitType.JOURNAL)
+        self.child = make_unit("Child", UnitType.DEPARTMENT)
+        self.predecessor = make_unit("Predecessor", UnitType.DIVISION)
+        self.successor = make_unit("Successor", UnitType.DIVISION)
         self.related = make_unit("Related")
 
         self.parent.add_child(self.unit)
