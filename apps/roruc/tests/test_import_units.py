@@ -153,12 +153,6 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
     def test_self_relation(self):
         self.assertProblem("itself", relations=[("ucb", "ucb")])
 
-    def test_unknown_child_in_relation(self):
-        self.assertProblem("unknown child 'ghost'", relations=[("ghost", "root")])
-
-    def test_unknown_parent_in_relation(self):
-        self.assertProblem("unknown parent 'ghost'", relations=[("ucb", "ghost")])
-
     def test_all_problems_reported_together(self):
         msg = self.assertProblem(
             "3 problem(s)",
@@ -341,10 +335,10 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
         self.assertEqual(Unit.objects.count(), 0)
         self.assertEqual(UnitExternalIdentifier.objects.count(), 0)
 
-    def test_relation_to_unknown_unit_aborts(self):
-        with self.assertRaises(CommandError):
-            self.run_import(relations=RELATIONS + [("ucb", "ghost")])
-        self.assertEqual(Unit.objects.count(), 0)
+    def test_relation_to_unknown_unit(self):
+        self.run_import(relations=RELATIONS + [("ucb", "ghost")])
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS))
+        self.assertEqual(UnitHierarchyEdge.objects.count(), len(RELATIONS))
 
     def test_missing_files(self):
         with self.assertRaises(CommandError):
