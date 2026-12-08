@@ -47,6 +47,9 @@ jobs:
         echo "Formatting check completed."
 
     - name: Check presence of unmigrated model changes
+      env:
+        DB_HOST: 127.0.0.1
+        DB_PASSWORD: test_password!
       run: |
         echo "Running migration checks..."
         python manage.py makemigrations --check
