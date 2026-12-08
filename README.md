@@ -30,6 +30,7 @@ docker run --name postgres -p 5432:5432 -e POSTGRES_PASSWORD=<your-password> -d 
 Install requirements and setup db
 ```
 pip install -r requirements.txt
+pip install -r requirements-dev.txt
 pre-commit install
 python ./manage.py migrate
 python ./manage.py runserver
