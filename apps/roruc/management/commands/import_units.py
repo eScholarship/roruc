@@ -210,7 +210,9 @@ class Command(BaseCommand):
                     edges_existing += 1
                     continue
                 try:
-                    with transaction.atomic():  # savepoint: one bad edge doesn't abort the import
+                    with (
+                        transaction.atomic()
+                    ):  # savepoint: one bad edge doesn't abort the import
                         UnitHierarchyEdge(parent=parent, child=child).save()
                     edges_added += 1
                 except (ValidationError, IntegrityError) as exc:
