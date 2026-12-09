@@ -143,6 +143,13 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
             relations=[],
         )
 
+    def test_unknown_oru_type(self):
+        self.assertProblem(
+            "unknown type 'Bad type'",
+            units=[("a", "A", "oru", "active", "Bad type", "")],
+            relations=[],
+        )
+
     def test_unknown_status(self):
         self.assertProblem(
             "unknown status 'weird'",

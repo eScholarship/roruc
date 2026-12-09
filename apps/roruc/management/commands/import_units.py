@@ -100,6 +100,7 @@ def parse_and_validate(units_path, relations_path):
     units = {}
 
     for uid, name, utype, status, oru_type, _notes in read_tsv(units_path, 6):
+        error_len = len(errors)
         if uid in units:
             errors.append(f"duplicate unit id: {uid}")
             continue
@@ -111,9 +112,8 @@ def parse_and_validate(units_path, relations_path):
             errors.append(f"unit {uid}: unknown type {oru_type!r}")
         if status not in STATUS_MAP:
             errors.append(f"unit {uid}: unknown status {status!r}")
-        if (
-            utype in IMPORT_UNIT_TYPES
-        ):  # we only want to import root, campus and oru types
+        # Only import root, campus and oru that have no errors
+        if utype in IMPORT_UNIT_TYPES and len(errors) == error_len:
             units[uid] = {
                 "name": name,
                 "type": get_unit_type(utype, oru_type),
@@ -124,13 +124,7 @@ def parse_and_validate(units_path, relations_path):
     for child, parent in read_tsv(relations_path, 2):
         if child == parent:
             errors.append(f"relation {child} -> itself")
-        elif child not in units:
-            pass
-            # errors.append(f"relation references unknown child {child!r}")
-        elif parent not in units:
-            pass
-            # errors.append(f"relation references unknown parent {parent!r}")
-        else:
+        elif child in units and parent in units:
             edges.add((parent, child))
 
     if errors:
