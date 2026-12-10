@@ -25,14 +25,12 @@ def generate_uid():
 # Choices
 # --------------------------------------------------------------------------- #
 class UnitType(models.TextChoices):
-    ROOT = "root", "Root"
+    UC_SYSTEM = "uc_system", "UC System"
     CAMPUS = "campus", "Campus"
-    ORU = "oru", "Organized research unit"
-    JOURNAL = "journal", "Journal"
-    SERIES = "series", "Series"
-    MONOGRAPH_SERIES = "monograph_series", "Monograph series"
-    SEMINAR_SERIES = "seminar_series", "Seminar series"
-    CONFERENCE_PROCEEDINGS = "conference_proceedings", "Conference proceedings"
+    COLLEGE = "college", "School or college"
+    DIVISION = "division", "Division"
+    DEPARTMENT = "department", "Department"
+    OTHER = "other", "Other"
 
 
 class UnitStatus(models.TextChoices):

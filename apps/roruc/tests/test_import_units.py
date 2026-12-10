@@ -25,18 +25,21 @@ LEGACY = ExternalIdentifierType.ESCHOLARSHIP
 # A small, valid hierarchy:
 #   root -> ucb -> (dept, journal);  root -> ucla;  journal also under ucla (two parents)
 UNITS = [
-    ("root", "eScholarship", "root", "active"),
-    ("ucb", "UC Berkeley", "campus", "active"),
-    ("ucla", "UC Los Angeles", "campus", "active"),
-    ("dept", "Department of Art", "oru", "archived"),
-    ("journal", "Journal of Things", "journal", "hidden"),
+    ("root", "eScholarship", "root", "active", "", ""),
+    ("ucb", "UC Berkeley", "campus", "active", "", ""),
+    ("ucla", "UC Los Angeles", "campus", "active", "", ""),
+    ("journal", "My Journal", "journal", "active", "", ""),
+    ("dept", "Department of Art", "oru", "archived", "Department", ""),
+    ("division", "Division of Hidden", "oru", "hidden", "Division", ""),
 ]
+IMPORTED_UNITS = UNITS.copy()
+IMPORTED_UNITS.pop(3)
 RELATIONS = [  # child, parent
     ("ucb", "root"),
     ("ucla", "root"),
     ("dept", "ucb"),
-    ("journal", "ucb"),
-    ("journal", "ucla"),
+    ("division", "ucb"),
+    ("division", "ucla"),
 ]
 
 
@@ -95,7 +98,7 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
 
     def test_valid_input(self):
         units, edges = self.parse()
-        self.assertEqual(set(units), {u[0] for u in UNITS})
+        self.assertEqual(set(units), {u[0] for u in IMPORTED_UNITS})
         self.assertEqual(
             edges,
             sorted((parent, child) for child, parent in RELATIONS),
@@ -105,11 +108,11 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
         units, _ = self.parse()
         self.assertEqual(units["root"]["status"], UnitStatus.ACTIVE)
         self.assertEqual(units["dept"]["status"], UnitStatus.INACTIVE)  # archived
-        self.assertEqual(units["journal"]["status"], UnitStatus.INACTIVE)  # hidden
+        self.assertEqual(units["division"]["status"], UnitStatus.INACTIVE)  # hidden
 
     def test_names_are_stripped(self):
         units, _ = self.parse(
-            units=[("a", "  Padded Name  ", "oru", "active")], relations=[]
+            units=[("a", "  Padded Name  ", "oru", "active", "Other", "")], relations=[]
         )
         self.assertEqual(units["a"]["name"], "Padded Name")
 
@@ -128,32 +131,42 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
 
     def test_empty_name(self):
         self.assertProblem(
-            "empty name", units=[("a", "", "oru", "active")], relations=[]
+            "empty name",
+            units=[("a", "", "oru", "active", "Department", "")],
+            relations=[],
         )
 
     def test_unknown_type(self):
         self.assertProblem(
-            "unknown type 'bogus'", units=[("a", "A", "bogus", "active")], relations=[]
+            "unknown type 'bogus'",
+            units=[("a", "A", "bogus", "active", "", "")],
+            relations=[],
+        )
+
+    def test_unknown_oru_type(self):
+        self.assertProblem(
+            "unknown type 'Bad type'",
+            units=[("a", "A", "oru", "active", "Bad type", "")],
+            relations=[],
         )
 
     def test_unknown_status(self):
         self.assertProblem(
-            "unknown status 'weird'", units=[("a", "A", "oru", "weird")], relations=[]
+            "unknown status 'weird'",
+            units=[("a", "A", "oru", "weird", "Division", "")],
+            relations=[],
         )
 
     def test_self_relation(self):
         self.assertProblem("itself", relations=[("ucb", "ucb")])
 
-    def test_unknown_child_in_relation(self):
-        self.assertProblem("unknown child 'ghost'", relations=[("ghost", "root")])
-
-    def test_unknown_parent_in_relation(self):
-        self.assertProblem("unknown parent 'ghost'", relations=[("ucb", "ghost")])
-
     def test_all_problems_reported_together(self):
         msg = self.assertProblem(
             "3 problem(s)",
-            units=[("a", "A", "bogus", "active"), ("b", "", "oru", "weird")],
+            units=[
+                ("a", "A", "bogus", "active", "", ""),
+                ("b", "", "oru", "weird", "Division", ""),
+            ],
             relations=[],
         )
         self.assertIn("unknown type", msg)
@@ -161,7 +174,7 @@ class ParseAndValidateTests(TempFilesMixin, SimpleTestCase):
         self.assertIn("unknown status", msg)
 
     def test_long_problem_lists_are_truncated(self):
-        units = [(f"u{i}", f"U{i}", "bogus", "active") for i in range(50)]
+        units = [(f"u{i}", f"U{i}", "bogus", "active", "", "") for i in range(50)]
         msg = self.assertProblem("50 problem(s)", units=units, relations=[])
         self.assertIn("and 10 more", msg)
 
@@ -188,8 +201,8 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
     # ---- fresh import ---------------------------------------------------- #
     def test_creates_units_with_fields_mapped(self):
         out, _ = self.run_import()
-        self.assertEqual(Unit.objects.count(), len(UNITS))
-        self.assertIn(f"Units: {len(UNITS)} created", out)
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS))
+        self.assertIn(f"Units: {len(IMPORTED_UNITS)} created", out)
 
         ucb = self.unit("ucb")
         self.assertEqual(
@@ -197,21 +210,21 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
             ("UC Berkeley", UnitType.CAMPUS, UnitStatus.ACTIVE),
         )
         self.assertEqual(self.unit("dept").status, UnitStatus.INACTIVE)
-        self.assertEqual(self.unit("root").type, UnitType.ROOT)
+        self.assertEqual(self.unit("root").type, UnitType.UC_SYSTEM)
 
     def test_legacy_ids_stored_as_external_identifiers(self):
         self.run_import()
         legacy = UnitExternalIdentifier.objects.filter(type=LEGACY)
         self.assertEqual(
-            set(legacy.values_list("value", flat=True)), {u[0] for u in UNITS}
+            set(legacy.values_list("value", flat=True)), {u[0] for u in IMPORTED_UNITS}
         )
-        self.assertEqual(legacy.count(), len(UNITS))
+        self.assertEqual(legacy.count(), len(IMPORTED_UNITS))
 
     def test_new_public_uids_are_generated_not_legacy_ids(self):
         self.run_import()
         uids = list(Unit.objects.values_list("uid", flat=True))
-        self.assertEqual(len(set(uids)), len(UNITS))
-        self.assertTrue(set(uids).isdisjoint({u[0] for u in UNITS}))
+        self.assertEqual(len(set(uids)), len(IMPORTED_UNITS))
+        self.assertTrue(set(uids).isdisjoint({u[0] for u in IMPORTED_UNITS}))
 
     def test_creates_hierarchy(self):
         out, _ = self.run_import()
@@ -222,7 +235,7 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
 
     def test_multiple_parents_supported(self):
         self.run_import()
-        parents = set(self.unit("journal").parents.all())
+        parents = set(self.unit("division").parents.all())
         self.assertEqual(parents, {self.unit("ucb"), self.unit("ucla")})
 
     # ---- re-runs --------------------------------------------------------- #
@@ -236,9 +249,10 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
         self.assertEqual(set(Unit.objects.values_list("pk", "uid")), before_units)
         self.assertEqual(UnitHierarchyEdge.objects.count(), before_edges)
         self.assertEqual(
-            UnitExternalIdentifier.objects.filter(type=LEGACY).count(), len(UNITS)
+            UnitExternalIdentifier.objects.filter(type=LEGACY).count(),
+            len(IMPORTED_UNITS),
         )
-        self.assertIn(f"0 created, 0 updated, {len(UNITS)} unchanged", out)
+        self.assertIn(f"0 created, 0 updated, {len(IMPORTED_UNITS)} unchanged", out)
         self.assertIn(f"0 added, {len(RELATIONS)} already present", out)
 
     def test_rerun_updates_changed_fields_but_keeps_uid(self):
@@ -246,7 +260,9 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
         original_uid = self.unit("dept").uid
 
         changed = [
-            u if u[0] != "dept" else ("dept", "Art & Design", "series", "active")
+            u
+            if u[0] != "dept"
+            else ("dept", "Art & Design", "oru", "active", "Department", "")
             for u in UNITS
         ]
         out, _ = self.run_import(units=changed)
@@ -254,20 +270,20 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
         dept = self.unit("dept")
         self.assertEqual(
             (dept.name, dept.type, dept.status),
-            ("Art & Design", UnitType.SERIES, UnitStatus.ACTIVE),
+            ("Art & Design", UnitType.DEPARTMENT, UnitStatus.ACTIVE),
         )
         self.assertEqual(dept.uid, original_uid)
         self.assertIn("1 updated", out)
-        self.assertEqual(Unit.objects.count(), len(UNITS))
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS))
 
     def test_rerun_adds_only_new_units_and_edges(self):
         self.run_import()
-        units = UNITS + [("newj", "New Journal", "journal", "active")]
+        units = UNITS + [("newj", "New Division", "oru", "active", "Division", "")]
         relations = RELATIONS + [("newj", "ucla")]
 
         out, _ = self.run_import(units=units, relations=relations)
 
-        self.assertEqual(Unit.objects.count(), len(UNITS) + 1)
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS) + 1)
         self.assertTrue(self.edge_exists("ucla", "newj"))
         self.assertIn("1 created", out)
         self.assertIn("1 added", out)
@@ -278,14 +294,14 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
 
         self.run_import()
 
-        self.assertEqual(Unit.objects.count(), len(UNITS))
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS))
         pre.refresh_from_db()
         self.assertEqual(pre.name, "UC Berkeley")
         self.assertEqual(self.unit("ucb").pk, pre.pk)
 
     def test_other_identifier_types_do_not_match(self):
         # A ROR id that happens to equal a legacy id must not be treated as the legacy id.
-        other = Unit.objects.create(name="Unrelated", type=UnitType.ORU)
+        other = Unit.objects.create(name="Unrelated", type=UnitType.COLLEGE)
         UnitExternalIdentifier.objects.create(
             unit=other, type=ExternalIdentifierType.ROR, value="ucb"
         )
@@ -294,14 +310,14 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
 
         other.refresh_from_db()
         self.assertEqual(other.name, "Unrelated")
-        self.assertEqual(Unit.objects.count(), len(UNITS) + 1)
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS) + 1)
 
     # ---- dry run --------------------------------------------------------- #
     def test_dry_run_persists_nothing(self):
         out, _ = self.run_import(dry_run=True)
         self.assertIn("Dry run", out)
         self.assertIn(
-            f"Units: {len(UNITS)} created", out
+            f"Units: {len(IMPORTED_UNITS)} created", out
         )  # still reports what would happen
         self.assertEqual(Unit.objects.count(), 0)
         self.assertEqual(UnitExternalIdentifier.objects.count(), 0)
@@ -310,23 +326,26 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
     def test_dry_run_does_not_modify_existing_data(self):
         self.run_import()
         changed = [
-            u if u[0] != "dept" else ("dept", "Renamed", "oru", "active") for u in UNITS
+            u
+            if u[0] != "dept"
+            else ("dept", "Renamed", "oru", "active", "Department", "")
+            for u in UNITS
         ]
         self.run_import(units=changed, dry_run=True)
         self.assertEqual(self.unit("dept").name, "Department of Art")
 
     # ---- bad input ------------------------------------------------------- #
     def test_invalid_input_aborts_before_writing_anything(self):
-        bad = UNITS + [("bad", "Bad", "not_a_type", "active")]
+        bad = UNITS + [("bad", "Bad", "not_a_type", "active", "", "")]
         with self.assertRaises(CommandError):
             self.run_import(units=bad)
         self.assertEqual(Unit.objects.count(), 0)
         self.assertEqual(UnitExternalIdentifier.objects.count(), 0)
 
-    def test_relation_to_unknown_unit_aborts(self):
-        with self.assertRaises(CommandError):
-            self.run_import(relations=RELATIONS + [("ucb", "ghost")])
-        self.assertEqual(Unit.objects.count(), 0)
+    def test_relation_to_unknown_unit(self):
+        self.run_import(relations=RELATIONS + [("ucb", "ghost")])
+        self.assertEqual(Unit.objects.count(), len(IMPORTED_UNITS))
+        self.assertEqual(UnitHierarchyEdge.objects.count(), len(RELATIONS))
 
     def test_missing_files(self):
         with self.assertRaises(CommandError):
@@ -339,9 +358,9 @@ class ImportUnitsCommandTests(TempFilesMixin, TestCase):
     # ---- cycles ---------------------------------------------------------- #
     def test_cycle_is_reported_and_other_edges_still_imported(self):
         units = [
-            ("a", "A", "oru", "active"),
-            ("b", "B", "oru", "active"),
-            ("c", "C", "oru", "active"),
+            ("a", "A", "oru", "active", "Department", ""),
+            ("b", "B", "oru", "active", "Division", ""),
+            ("c", "C", "oru", "active", "Other", ""),
         ]
         # parent->child edges: a->b, b->c, c->a  (the last one closes a cycle)
         relations = [("b", "a"), ("c", "b"), ("a", "c")]

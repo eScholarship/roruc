@@ -35,7 +35,6 @@ from ...models import (
     UnitExternalIdentifier,
     UnitHierarchyEdge,
     UnitStatus,
-    UnitType,
 )
 
 LEGACY_ID = ExternalIdentifierType.ESCHOLARSHIP
@@ -46,6 +45,21 @@ STATUS_MAP = {
     "active": UnitStatus.ACTIVE,
     "archived": UnitStatus.INACTIVE,
     "hidden": UnitStatus.INACTIVE,
+}
+
+IMPORT_UNIT_TYPES = ["root", "campus", "oru"]
+DROP_UNIT_TYPES = [
+    "journal",
+    "series",
+    "monograph_series",
+    "seminar_series",
+    "conference_proceedings",
+]
+ORU_UNIT_TYPES = {
+    "School or College": "college",
+    "Division": "division",
+    "Department": "department",
+    "Other": "other",
 }
 
 
@@ -70,33 +84,47 @@ def read_tsv(path, ncols):
     return rows
 
 
+def get_unit_type(utype, oru_type):
+    if utype == "root":
+        return "uc_system"
+    elif utype == "campus":
+        return "campus"
+    elif utype == "oru":
+        return ORU_UNIT_TYPES[oru_type]
+
+
 def parse_and_validate(units_path, relations_path):
     """Return (units, edges). units: {legacy_id: {name,type,status}}, edges: sorted [(parent, child)].
     Raises CommandError listing every problem found."""
     errors = []
     units = {}
 
-    for uid, name, utype, status in read_tsv(units_path, 4):
+    for uid, name, utype, status, oru_type, _notes in read_tsv(units_path, 6):
+        error_len = len(errors)
         if uid in units:
             errors.append(f"duplicate unit id: {uid}")
             continue
         if not name:
             errors.append(f"unit {uid}: empty name")
-        if utype not in UnitType.values:
+        if utype not in IMPORT_UNIT_TYPES and utype not in DROP_UNIT_TYPES:
             errors.append(f"unit {uid}: unknown type {utype!r}")
+        if utype == "oru" and oru_type not in ORU_UNIT_TYPES:
+            errors.append(f"unit {uid}: unknown type {oru_type!r}")
         if status not in STATUS_MAP:
             errors.append(f"unit {uid}: unknown status {status!r}")
-        units[uid] = {"name": name, "type": utype, "status": STATUS_MAP.get(status)}
+        # Only import root, campus and oru that have no errors
+        if utype in IMPORT_UNIT_TYPES and len(errors) == error_len:
+            units[uid] = {
+                "name": name,
+                "type": get_unit_type(utype, oru_type),
+                "status": STATUS_MAP.get(status),
+            }
 
     edges = set()
     for child, parent in read_tsv(relations_path, 2):
         if child == parent:
             errors.append(f"relation {child} -> itself")
-        elif child not in units:
-            errors.append(f"relation references unknown child {child!r}")
-        elif parent not in units:
-            errors.append(f"relation references unknown parent {parent!r}")
-        else:
+        elif child in units and parent in units:
             edges.add((parent, child))
 
     if errors:
@@ -176,7 +204,9 @@ class Command(BaseCommand):
                     edges_existing += 1
                     continue
                 try:
-                    with transaction.atomic():  # savepoint: one bad edge doesn't abort the import
+                    with (
+                        transaction.atomic()
+                    ):  # savepoint: one bad edge doesn't abort the import
                         UnitHierarchyEdge(parent=parent, child=child).save()
                     edges_added += 1
                 except (ValidationError, IntegrityError) as exc:
